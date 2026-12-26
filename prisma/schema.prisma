@@ -1,0 +1,247 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  GUEST
+  HOST_ADMIN
+}
+
+enum PropertyCategory {
+  BOUTIQUE_HOTEL
+  PRIVATE_VILLA
+  RESORT
+}
+
+enum ExperienceCategory {
+  CULINARY
+  ARCHITECTURE
+  MARITIME
+  WELLNESS
+  CULTURE
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED
+}
+
+// ───────────── Better Auth core tables (1.6 / >=1.7.3 schema) ─────────────
+
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  role          Role     @default(GUEST)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sessions  Session[]
+  accounts  Account[]
+  bookings  Booking[]
+  reviews   Review[]
+  favorites Favorite[]
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+// ───────────── Hospitality domain ─────────────
+
+model Property {
+  id                   String           @id @default(cuid())
+  slug                 String           @unique
+  name                 String
+  tagline              String
+  description          String
+  category             PropertyCategory
+  destination          String
+  country              String
+  nightlyRateCents     Int
+  maxGuests            Int
+  bedrooms             Int
+  bathrooms            Int
+  sizeSqm              Int
+  architect            String?
+  yearBuilt            Int?
+  amenities            String[]
+  heroImage            String
+  gallery              String[]
+  freeCancellationDays Int              @default(7)
+  isActive             Boolean          @default(true)
+  isFeatured           Boolean          @default(false)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  bookings    Booking[]
+  reviews     Review[]
+  favorites   Favorite[]
+  experiences PropertyExperience[]
+
+  @@index([category, isActive])
+  @@index([destination])
+  @@index([nightlyRateCents])
+}
+
+model Experience {
+  id                 String             @id @default(cuid())
+  slug               String             @unique
+  title              String
+  summary            String
+  description        String
+  category           ExperienceCategory
+  destination        String
+  durationMinutes    Int
+  pricePerGuestCents Int
+  maxGuests          Int
+  image              String
+  isActive           Boolean            @default(true)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  properties   PropertyExperience[]
+  bookingItems BookingExperience[]
+
+  @@index([category, isActive])
+}
+
+model PropertyExperience {
+  propertyId   String
+  experienceId String
+  property     Property   @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  experience   Experience @relation(fields: [experienceId], references: [id], onDelete: Cascade)
+
+  @@id([propertyId, experienceId])
+  @@index([experienceId])
+}
+
+model Booking {
+  id                       String        @id @default(cuid())
+  reference                String        @unique
+  userId                   String
+  propertyId               String
+  checkIn                  DateTime      @db.Date
+  checkOut                 DateTime      @db.Date
+  nights                   Int
+  guests                   Int
+  status                   BookingStatus @default(PENDING)
+  currency                 String        @default("USD")
+  staySubtotalCents        Int
+  experiencesSubtotalCents Int           @default(0)
+  serviceFeeCents          Int
+  taxCents                 Int
+  totalCents               Int
+  specialRequests          String?
+  holdExpiresAt            DateTime?
+  cancelledAt              DateTime?
+  cancellationReason       String?
+  createdAt                DateTime      @default(now())
+  updatedAt                DateTime      @updatedAt
+
+  user        User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  property    Property            @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  experiences BookingExperience[]
+  review      Review?
+
+  @@index([propertyId, checkIn, checkOut])
+  @@index([userId, status])
+  @@index([status, checkIn])
+  @@index([status, holdExpiresAt])
+}
+
+model BookingExperience {
+  id             String     @id @default(cuid())
+  bookingId      String
+  experienceId   String
+  guests         Int
+  unitPriceCents Int
+  totalCents     Int
+  booking        Booking    @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  experience     Experience @relation(fields: [experienceId], references: [id], onDelete: Restrict)
+
+  @@index([bookingId])
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  userId     String
+  propertyId String
+  bookingId  String   @unique
+  rating     Int
+  title      String?
+  body       String
+  createdAt  DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  booking  Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, createdAt])
+}
+
+model Favorite {
+  userId     String
+  propertyId String
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@id([userId, propertyId])
+  @@index([propertyId])
+}
